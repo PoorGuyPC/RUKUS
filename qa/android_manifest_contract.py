@@ -5,7 +5,6 @@ import sys
 
 MANIFEST = Path("app/src/main/AndroidManifest.xml")
 REQUIRED = (
-    'android.permission.POST_NOTIFICATIONS',
     'android.permission.WRITE_SETTINGS',
     'android:name="rikka.shizuku.ShizukuProvider"',
     'android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE"',
@@ -15,6 +14,8 @@ REQUIRED = (
     'android:exported="true"',
 )
 FORBIDDEN = (
+    # Executor V1 (#148) locks the permission surface; nothing posts notifications.
+    'android.permission.POST_NOTIFICATIONS',
     'android:exported="true"\n        </service>',
 )
 
