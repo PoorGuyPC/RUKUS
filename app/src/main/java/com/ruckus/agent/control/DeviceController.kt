@@ -18,6 +18,7 @@ class DeviceController(private val context: Context) {
     fun execute(action: AgentAction): Result<String> = DeviceExecutionBoundary.capture {
         when (action) {
             is AgentAction.OpenApp -> {
+                require(action.packageName.isNotBlank()) { "Package name must not be blank" }
                 val intent = context.packageManager.getLaunchIntentForPackage(action.packageName)
                     ?: error("Package is not launchable: ${action.packageName}")
                 intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -46,9 +47,18 @@ class DeviceController(private val context: Context) {
                     performed = service.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME)
                 )
             }
-            is AgentAction.Tap -> { check(RuckusAccessibilityService.instance?.tap(action.x, action.y) == true); "Tapped ${action.x},${action.y}" }
+            is AgentAction.Tap -> {
+                require(action.x.isFinite() && action.y.isFinite()) { "Tap coordinates must be finite" }
+                check(RuckusAccessibilityService.instance?.tap(action.x, action.y) == true) { "Tap action was rejected or accessibility service is unavailable" }
+                "Tapped ${action.x},${action.y}"
+            }
             is AgentAction.TapLabel -> { check(RuckusAccessibilityService.instance?.clickLabel(action.label) == true) { "Visible label not found/clickable/enabled: ${action.label}" }; "Tapped ${action.label}" }
-            is AgentAction.Swipe -> { check(RuckusAccessibilityService.instance?.swipe(action.x1, action.y1, action.x2, action.y2, action.durationMs) == true); "Swiped" }
+            is AgentAction.Swipe -> {
+                require(action.x1.isFinite() && action.y1.isFinite() && action.x2.isFinite() && action.y2.isFinite()) { "Swipe coordinates must be finite" }
+                require(action.durationMs > 0) { "Swipe duration must be positive" }
+                check(RuckusAccessibilityService.instance?.swipe(action.x1, action.y1, action.x2, action.y2, action.durationMs) == true) { "Swipe action was rejected or accessibility service is unavailable" }
+                "Swiped"
+            }
             is AgentAction.Scroll -> { check(RuckusAccessibilityService.instance?.scroll(action.direction) == true); "Scrolled ${action.direction.name.lowercase()}" }
             is AgentAction.TypeText -> { check(RuckusAccessibilityService.instance?.typeFocused(action.text) == true) { "No enabled, editable, non-sensitive focused field" }; "Typed text" }
             AgentAction.InspectScreen -> inspectScreen()
@@ -66,6 +76,7 @@ class DeviceController(private val context: Context) {
             is AgentAction.SetMediaVolume -> {
                 require(action.percent in 0..100)
                 val audio = context.getSystemService(AudioManager::class.java)
+                    ?: error("Audio service is unavailable")
                 val max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
                 val target = MediaVolumeMutationPolicy.targetIndex(action.percent, max)
                 audio.setStreamVolume(AudioManager.STREAM_MUSIC, target, 0)
