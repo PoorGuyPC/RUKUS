@@ -49,11 +49,12 @@ class CommandParserTest {
   assertTrue(ActionVerifier.verify(AgentAction.TypeText("hello"),"pkg=x | old","pkg=x | hello","Typed text").ok)
   assertFalse(ActionVerifier.verify(AgentAction.TypeText("hello"),"pkg=x | same","pkg=x | same",null).ok)
  }
- @Test fun adaptiveTapChoosesUniqueCloseVisibleLabel(){
+ @Test fun adaptiveTapNeverFallsBackToSimilarLabel(){
+  // Issue #7 G1: no fuzzy fallback; a near-miss label is a different control.
   val plan=AdaptiveRecoveryPlanner.replan(AgentAction.TapLabel("Continue"),"pkg=x | labels=Contnue • Cancel • Settings","not found")
-  assertTrue(plan.alternate is AgentAction.TapLabel)
-  assertEquals("Contnue",(plan.alternate as AgentAction.TapLabel).label)
-  assertTrue(plan.confidence >= .72f)
+  assertNull(plan.alternate)
+  val allow=AdaptiveRecoveryPlanner.replan(AgentAction.TapLabel("Allow"),"pkg=x | labels=Don't allow • Cancel","not found")
+  assertNull(allow.alternate)
  }
  @Test fun adaptiveTapRefusesAmbiguousGuess(){
   val plan=AdaptiveRecoveryPlanner.replan(AgentAction.TapLabel("Pay"),"pkg=x | labels=Pay now • Pay later • Cancel","not found")
@@ -69,13 +70,14 @@ class CommandParserTest {
   assertNull(plan.alternate)
  }
  @Test fun recoveryEquivalenceAllowsIntentPreservingAlternates(){
-  assertTrue(RecoveryEquivalence.canSubstitute(AgentAction.TapLabel("Continue"),AgentAction.TapLabel("Contnue"),.80f))
   assertTrue(RecoveryEquivalence.canSubstitute(AgentAction.Scroll(AgentAction.Direction.DOWN),AgentAction.Swipe(500f,1500f,500f,500f,400),.80f))
   assertTrue(RecoveryEquivalence.canSubstitute(AgentAction.Swipe(500f,500f,500f,1500f,400),AgentAction.Scroll(AgentAction.Direction.UP),.76f))
  }
  @Test fun recoveryEquivalenceRejectsSafeButDifferentIntent(){
   assertFalse(RecoveryEquivalence.canSubstitute(AgentAction.Back,AgentAction.Home,.99f))
   assertFalse(RecoveryEquivalence.canSubstitute(AgentAction.TapLabel("Pay"),AgentAction.TapLabel("Cancel"),.60f))
+  assertFalse(RecoveryEquivalence.canSubstitute(AgentAction.TapLabel("Continue"),AgentAction.TapLabel("Contnue"),.99f))
+  assertTrue(RecoveryEquivalence.canSubstitute(AgentAction.TapLabel("Continue"),AgentAction.TapLabel("Continue"),0f))
   assertFalse(RecoveryEquivalence.canSubstitute(AgentAction.Scroll(AgentAction.Direction.DOWN),AgentAction.Swipe(500f,500f,500f,1500f,400),.90f))
  }
  @Test fun resumeStartsAtFirstUnverifiedCheckpoint(){

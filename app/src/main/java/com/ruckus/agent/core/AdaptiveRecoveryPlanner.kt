@@ -1,7 +1,5 @@
 package com.ruckus.agent.core
 
-import kotlin.math.max
-
 data class AdaptiveRecoveryPlan(
     val alternate: AgentAction?,
     val reason: String,
@@ -14,7 +12,9 @@ data class AdaptiveRecoveryPlan(
  */
 object AdaptiveRecoveryPlanner {
     fun replan(action: AgentAction, screen: String?, failure: String): AdaptiveRecoveryPlan = when (action) {
-        is AgentAction.TapLabel -> replanTap(action, screen)
+        // Exact-label taps never fall back to a different, merely similar label (issue #7 G1):
+        // "tap allow" must not become "Don't allow". The user re-asks with the exact label.
+        is AgentAction.TapLabel -> AdaptiveRecoveryPlan(null, "Exact-label tap '${action.label}' has no alternate-label fallback: $failure")
         is AgentAction.Scroll -> AdaptiveRecoveryPlan(
             alternate = if (action.direction == AgentAction.Direction.DOWN)
                 AgentAction.Swipe(500f, 1500f, 500f, 500f, 400)
@@ -28,52 +28,5 @@ object AdaptiveRecoveryPlanner {
         }
         AgentAction.Back -> AdaptiveRecoveryPlan(AgentAction.Home, "Back navigation failed; return to a known safe home state", .70f)
         else -> AdaptiveRecoveryPlan(null, "No safe alternate action for ${action::class.simpleName}: $failure")
-    }
-
-    private fun replanTap(action: AgentAction.TapLabel, screen: String?): AdaptiveRecoveryPlan {
-        val target = normalize(action.label)
-        val labels = parseLabels(screen)
-        val ranked = labels.map { it to similarity(target, normalize(it)) }.sortedByDescending { it.second }
-        val best = ranked.firstOrNull() ?: return AdaptiveRecoveryPlan(null, "No visible labels available for alternate tap")
-        val second = ranked.getOrNull(1)?.second ?: 0f
-        val uniqueEnough = best.second >= .72f && best.second - second >= .08f
-        return if (uniqueEnough) AdaptiveRecoveryPlan(
-            AgentAction.TapLabel(best.first),
-            "Target '${action.label}' not found; closest unique visible label is '${best.first}'",
-            best.second
-        ) else AdaptiveRecoveryPlan(null, "No uniquely close visible label for '${action.label}'")
-    }
-
-    private fun parseLabels(screen: String?): List<String> = screen.orEmpty()
-        .substringAfter("labels=", screen.orEmpty())
-        .substringBefore(" | ")
-        .split(" • ")
-        .map { it.trim() }
-        .filter { it.isNotBlank() && !it.startsWith("pkg=") }
-        .distinct()
-
-    private fun normalize(value: String) = value.lowercase().filter { it.isLetterOrDigit() || it.isWhitespace() }.trim()
-
-    private fun similarity(a: String, b: String): Float {
-        if (a.isBlank() || b.isBlank()) return 0f
-        if (a == b) return 1f
-        if (a in b || b in a) return .90f
-        val distance = levenshtein(a, b)
-        return 1f - distance.toFloat() / max(a.length, b.length).coerceAtLeast(1)
-    }
-
-    private fun levenshtein(a: String, b: String): Int {
-        var prev = IntArray(b.length + 1) { it }
-        for (i in a.indices) {
-            val cur = IntArray(b.length + 1)
-            cur[0] = i + 1
-            for (j in b.indices) cur[j + 1] = minOf(
-                cur[j] + 1,
-                prev[j + 1] + 1,
-                prev[j] + if (a[i] == b[j]) 0 else 1
-            )
-            prev = cur
-        }
-        return prev[b.length]
     }
 }

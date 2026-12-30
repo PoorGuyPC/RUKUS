@@ -26,7 +26,11 @@ object ActionVerifier {
                 else VerificationResult(false,"System navigation was not proven by an observable UI change")
             }
             is AgentAction.TapLabel -> {
-                if(before != null && after != null && before != after) VerificationResult(true,"Visible UI changed after semantic tap")
+                // Check the control that was actually clicked, not only the label that was typed.
+                val resolved = TapLabelResult.resolvedLabel(result)
+                if(resolved == null) VerificationResult(false,"Semantic tap result did not identify the exact control that was clicked")
+                else if(resolved != SafetyGate.normalizedSemanticLabel(action.label)) VerificationResult(false,"Semantic tap clicked a control whose label differs from the requested label")
+                else if(before != null && after != null && before != after) VerificationResult(true,"Exact resolved control was clicked and visible UI changed")
                 else VerificationResult(false,"Semantic tap was dispatched but produced no observable UI change")
             }
             is AgentAction.Scroll -> {

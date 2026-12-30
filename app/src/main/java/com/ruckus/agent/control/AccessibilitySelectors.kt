@@ -27,18 +27,23 @@ object AccessibilitySelectors {
         return out
     }
 
-    fun clickByLabel(root: AccessibilityNodeInfo?, label: String): Boolean {
-        if (root == null) return false
-        val candidates = root.findAccessibilityNodeInfosByText(label)
-        val target = candidates.firstOrNull() ?: return false
-        var node: AccessibilityNodeInfo? = target
-        while (node != null) {
-            if (node.isClickable && node.isEnabled) {
-                return node.performAction(AccessibilityNodeInfo.ACTION_CLICK)
-            }
-            node = node.parent
-        }
-        return false
+    /**
+     * Clicks the one enabled, clickable control whose whole text or content description equals
+     * [label] (normalized). Refuses missing, ambiguous or high-impact-mismatched targets; see
+     * [ExactLabelTargetResolver]. Never falls back to substring or first-hit matching.
+     */
+    fun clickByLabel(root: AccessibilityNodeInfo?, label: String): LabelTapResolution =
+        ExactLabelTargetResolver.tap(root?.let(::A11ySemanticNode), label)
+
+    private class A11ySemanticNode(private val node: AccessibilityNodeInfo) : SemanticNode {
+        override val text: CharSequence? get() = node.text
+        override val contentDescription: CharSequence? get() = node.contentDescription
+        override val isClickable: Boolean get() = node.isClickable
+        override val isEnabled: Boolean get() = node.isEnabled
+        override val isVisibleToUser: Boolean get() = node.isVisibleToUser
+        override fun children(): List<SemanticNode> =
+            (0 until node.childCount).mapNotNull { index -> node.getChild(index)?.let(::A11ySemanticNode) }
+        override fun performClick(): Boolean = node.performAction(AccessibilityNodeInfo.ACTION_CLICK)
     }
 
     fun typeIntoFocused(root: AccessibilityNodeInfo?, text: String): Boolean {

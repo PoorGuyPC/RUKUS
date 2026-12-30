@@ -41,9 +41,12 @@ object SafetyGate {
     internal fun normalizedSemanticLabel(label: String): String =
         label.lowercase().replace(Regex("\\s+"), " ").trim()
 
-    internal fun requiresSemanticConfirmation(label: String): Boolean {
+    internal fun requiresSemanticConfirmation(label: String): Boolean = highImpactPatterns(label).isNotEmpty()
+
+    /** The high-impact verb patterns present in [label]; used to compare a requested label with the control actually resolved. */
+    internal fun highImpactPatterns(label: String): Set<String> {
         val normalized = normalizedSemanticLabel(label)
-        return confirmationTapPatterns.any { it.containsMatchIn(normalized) }
+        return confirmationTapPatterns.filter { it.containsMatchIn(normalized) }.map { it.pattern }.toSet()
     }
 
     fun classify(action: AgentAction): SafetyDecision = when (action) {

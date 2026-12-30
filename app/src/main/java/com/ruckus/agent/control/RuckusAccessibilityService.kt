@@ -34,7 +34,7 @@ class RuckusAccessibilityService : AccessibilityService() {
 
     fun snapshot(): List<UiNodeSnapshot> = AccessibilitySelectors.flatten(rootInActiveWindow)
     fun activePackage(): String? = rootInActiveWindow?.packageName?.toString()
-    fun clickLabel(label: String): Boolean = AccessibilitySelectors.clickByLabel(rootInActiveWindow, label)
+    fun clickLabel(label: String): LabelTapResolution = AccessibilitySelectors.clickByLabel(rootInActiveWindow, label)
     fun typeFocused(text: String): Boolean = AccessibilitySelectors.typeIntoFocused(rootInActiveWindow, text)
 
     fun scroll(direction: AgentAction.Direction): Boolean =
