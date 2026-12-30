@@ -12,6 +12,9 @@ on:
       - 'app/src/test/java/com/ruckus/agent/builder/NitroBuildJobStateTest.kt'
       - '.github/workflows/nitro-build-job-state.yml'
 
+permissions:
+  contents: read
+
 jobs:
   contract:
     runs-on: ubuntu-latest
