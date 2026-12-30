@@ -6,20 +6,23 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
-import os
 import re
 import stat
 import sys
 from pathlib import Path, PurePosixPath
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 MAX_APK_BYTES = 1 << 30
 SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
+SOURCE_SHA_RE = re.compile(r"^[0-9a-f]{40}$")
 PACKAGE_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z][A-Za-z0-9_]*)+$")
+ALLOWED_BUILD_VARIANTS = ("debug", "release")
 ALLOWED_KEYS = {
     "schema_version",
     "producer",
     "consumer",
+    "source_sha",
+    "build_variant",
     "apk_path",
     "apk_sha256",
     "apk_size_bytes",
@@ -29,6 +32,16 @@ ALLOWED_KEYS = {
 
 class ValidationError(ValueError):
     pass
+
+
+def _reject_duplicate_keys(pairs: list[tuple[str, object]]) -> dict:
+    """json object_pairs_hook: a repeated key must not silently override an earlier value."""
+    result: dict = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValidationError(f"duplicate manifest field: {key}")
+        result[key] = value
+    return result
 
 
 def _load_manifest(path: Path) -> dict:
@@ -43,7 +56,9 @@ def _load_manifest(path: Path) -> dict:
     if path.stat().st_size > 16 * 1024:
         raise ValidationError("manifest exceeds 16 KiB")
     try:
-        data = json.loads(path.read_text(encoding="utf-8"))
+        data = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=_reject_duplicate_keys)
+    except ValidationError:
+        raise
     except (OSError, UnicodeError, json.JSONDecodeError) as exc:
         raise ValidationError(f"invalid manifest JSON: {exc}") from exc
     if not isinstance(data, dict):
@@ -116,7 +131,17 @@ def validate(manifest_path: Path, root: Path) -> dict:
     if manifest["producer"] != "NITRO" or manifest["consumer"] != "RUKUS":
         raise ValidationError("handoff identity must be exactly NITRO -> RUKUS")
 
+    source_sha = manifest["source_sha"]
+    if not isinstance(source_sha, str) or not SOURCE_SHA_RE.fullmatch(source_sha):
+        raise ValidationError("source_sha must be a lowercase 40-character Git commit SHA")
+
+    build_variant = manifest["build_variant"]
+    if not isinstance(build_variant, str) or build_variant not in ALLOWED_BUILD_VARIANTS:
+        raise ValidationError("build_variant must be exactly debug or release")
+
     relative = _validate_relative_apk_path(manifest["apk_path"])
+    if not relative.name.endswith(f"-{build_variant}.apk"):
+        raise ValidationError("apk_path filename does not match build_variant")
     apk = _resolve_regular_apk(root, relative)
     actual_size = apk.stat().st_size
     declared_size = manifest["apk_size_bytes"]
@@ -140,6 +165,8 @@ def validate(manifest_path: Path, root: Path) -> dict:
         "schema_version": SCHEMA_VERSION,
         "producer": "NITRO",
         "consumer": "RUKUS",
+        "source_sha": source_sha,
+        "build_variant": build_variant,
         "apk_path": relative.as_posix(),
         "apk_sha256": actual_hash,
         "apk_size_bytes": actual_size,
