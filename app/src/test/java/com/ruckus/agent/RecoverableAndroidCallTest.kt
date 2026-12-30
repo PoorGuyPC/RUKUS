@@ -29,4 +29,14 @@ class RecoverableAndroidCallTest {
     fun fatalErrorPropagates() {
         runCatching<Int> { throw AssertionError("fatal") }
     }
+
+    @Test(expected = LinkageError::class)
+    fun linkageErrorsPropagate() {
+        runCatching<Int> { throw LinkageError("missing Android binding") }
+    }
+
+    @Test(expected = OutOfMemoryError::class)
+    fun virtualMachineErrorsPropagate() {
+        runCatching<Int> { throw OutOfMemoryError("synthetic") }
+    }
 }
