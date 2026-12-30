@@ -114,6 +114,20 @@ class WorkflowPermissionBoundaryTest(unittest.TestCase):
         self.assertTrue(self.errors_for("on: push\npermissions: {contents: read} extra\n"))
         self.assertTrue(self.errors_for("on: push\npermissions: {contents: {nested: write}}\n"))
 
+    def test_bare_null_permissions_fail_closed(self):
+        errors = self.errors_for("on: push\npermissions:\njobs:\n  a:\n    runs-on: ubuntu-latest\n")
+        self.assertTrue(any("empty permissions value" in e for e in errors), errors)
+        self.assertTrue(self.errors_for("on: push\npermissions: ''\n"))
+        errors = self.errors_for("""
+            on: push
+            permissions: {}
+            jobs:
+              a:
+                permissions:
+                runs-on: ubuntu-latest
+        """)
+        self.assertTrue(any("empty permissions value" in e for e in errors), errors)
+
     def test_empty_workflow_dir_fails(self):
         self.assertEqual(1, boundary.main(["prog", str(self.root)]))
 
