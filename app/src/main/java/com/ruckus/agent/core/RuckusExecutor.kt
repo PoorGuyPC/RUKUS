@@ -10,7 +10,9 @@ data class ExecutionReport(
     val needsConfirmation:Boolean=false,
     val completedSteps:Int=0,
     val totalSteps:Int=0,
-    val recovered:Boolean=false
+    val recovered:Boolean=false,
+    /** A step was interrupted by a restart and its outcome could not be proven; the user must check the device. */
+    val outcomeUnknown:Boolean=false
 )
 
 class RuckusExecutor(context:Context){
@@ -46,24 +48,26 @@ class RuckusExecutor(context:Context){
         val index=session.currentStep
         val action=plan.actions[index]
         val current=controller.execute(AgentAction.InspectScreen).getOrNull()
-        val verify=ActionVerifier.verify(action,session.lastScreenSummary,current,null)
-        if(verify.ok) {
-            ActionAudit.record(session.request,action,"CRASH_RECONCILED_VERIFIED: ${verify.reason}")
-            setState(AgentTaskState(session.request,index+1,plan.actions.size,action,current,session.recoveryAttempts,AgentTaskState.Status.RUNNING))
-            return executePlan(session.request,plan,index+1,approved,true)
+        val decision=CrashReconcilePolicy.decide(action,session.lastScreenSummary,current,session.recoveryAttempts)
+        return when(decision.outcome) {
+            CrashReconcilePolicy.Outcome.VERIFIED -> {
+                ActionAudit.record(session.request,action,"CRASH_RECONCILED_VERIFIED: ${decision.reason}")
+                setState(AgentTaskState(session.request,index+1,plan.actions.size,action,current,session.recoveryAttempts,AgentTaskState.Status.RUNNING))
+                executePlan(session.request,plan,index+1,approved,true)
+            }
+            CrashReconcilePolicy.Outcome.REPLAY -> {
+                ActionAudit.record(session.request,action,"CRASH_REPLAY_ALLOWED: ${decision.reason}")
+                setState(AgentTaskState(session.request,index,plan.actions.size,action,current,decision.nextRecoveryAttempts,AgentTaskState.Status.RUNNING))
+                executePlan(session.request,plan,index,approved,true)
+            }
+            CrashReconcilePolicy.Outcome.UNKNOWN_NEEDS_REVIEW -> {
+                // Terminal and not resumable: the task can never reach COMPLETE on its own from here.
+                val msg="Step ${index+1}/${plan.actions.size} was interrupted by a restart and its outcome is unknown. Check the device before trying again; RUKUS did not repeat it and will not mark this task complete. (${decision.reason})"
+                ActionAudit.record(session.request,action,"CRASH_OUTCOME_UNKNOWN_NEEDS_REVIEW: ${decision.reason}")
+                setState(AgentTaskState(session.request,index,plan.actions.size,action,current,session.recoveryAttempts,AgentTaskState.Status.FAILED))
+                ExecutionReport(false,msg,action,false,index,plan.actions.size,session.recoveryAttempts>0,outcomeUnknown=true)
+            }
         }
-
-        val replay=CrashReplayAdmissionPolicy.decide(action,session.recoveryAttempts)
-        if(!replay.replayAllowed) {
-            val msg="In-flight action outcome is ambiguous after restart; ${replay.reason}"
-            ActionAudit.record(session.request,action,"CRASH_AMBIGUOUS_BLOCKED: $msg")
-            setState(AgentTaskState(session.request,index,plan.actions.size,action,current,session.recoveryAttempts,AgentTaskState.Status.FAILED))
-            return ExecutionReport(false,msg,action,false,index,plan.actions.size,session.recoveryAttempts>0)
-        }
-
-        ActionAudit.record(session.request,action,"CRASH_REPLAY_ALLOWED: ${replay.reason}")
-        setState(AgentTaskState(session.request,index,plan.actions.size,action,current,replay.nextRecoveryAttempts,AgentTaskState.Status.RUNNING))
-        return executePlan(session.request,plan,index,approved,true)
     }
 
     private fun executePlan(request:String, plan:CommandPlanner.Plan, startStep:Int, approved:Boolean, resumed:Boolean):ExecutionReport {
