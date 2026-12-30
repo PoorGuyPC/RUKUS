@@ -50,8 +50,34 @@ class SafetyGateUnicodeNormalizationTest {
     @Test
     fun `word boundaries are unchanged`() {
         assertFalse(SafetyGate.requiresSemanticConfirmation("Payment methods"))
-        assertFalse(SafetyGate.requiresSemanticConfirmation("Resend code"))
         assertTrue(SafetyGate.requiresSemanticConfirmation("Send code"))
         assertEquals(Risk.SAFE, risk("Continue"))
+    }
+
+    @Test
+    fun `commit consent and removal verbs require confirmation`() {
+        listOf(
+            "Resend code", "Remove", "Remove account", "Confirm", "Confirm payment", "Accept",
+            "Accept terms", "Buy now", "Pay \$20", "Transfer", "Uninstall", "Reset", "Reset network settings",
+            "Erase all data", "Re\u200Bsend", "\uFF23\uFF4F\uFF4E\uFF46\uFF49\uFF52\uFF4D",
+        ).forEach { label ->
+            assertEquals("'$label' must need confirmation", Risk.CONFIRM, risk(label))
+        }
+    }
+
+    @Test
+    fun `new verbs match whole words only`() {
+        listOf(
+            "Confirmation number", "Confirmed", "Accepted", "Acceptance policy", "Removed items",
+            "Presets", "Resending soon", "Payment methods", "Transferable", "Buyer profile", "Recall",
+        ).forEach { label ->
+            assertEquals("'$label' must stay routine", Risk.SAFE, risk(label))
+        }
+    }
+
+    @Test
+    fun `approval for send does not cover resend`() {
+        assertFalse(SafetyGate.highImpactPatterns("Send").containsAll(SafetyGate.highImpactPatterns("Resend")))
+        assertFalse(SafetyGate.highImpactPatterns("Reset").containsAll(SafetyGate.highImpactPatterns("Factory reset")))
     }
 }

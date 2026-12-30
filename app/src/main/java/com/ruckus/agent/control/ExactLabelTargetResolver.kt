@@ -139,24 +139,33 @@ object ExactLabelTargetResolver {
         return resolution
     }
 
+    /**
+     * The nearest clickable node owns the label. If that node is disabled (a greyed-out "Send"
+     * inside a clickable card), the label is not tappable: never climb past it to a bigger
+     * container, whose click would do something else and still look like a verified tap.
+     */
     private fun clickTarget(node: SemanticNode, ancestors: List<SemanticNode>): SemanticNode? {
-        if (isTappable(node)) return node
+        if (node.isClickable) return node.takeIf(::isTappable)
         for (hop in 1..MAX_ANCESTOR_HOPS) {
             val ancestor = ancestors.getOrNull(ancestors.size - hop) ?: return null
-            if (isTappable(ancestor)) return ancestor
+            if (ancestor.isClickable) return ancestor.takeIf(::isTappable)
         }
         return null
     }
 
     private fun isTappable(node: SemanticNode) = node.isClickable && node.isEnabled && node.isVisibleToUser
 
-    /** Count of visible, enabled, clickable descendants of [container] (excluding itself); null when over the bound. */
+    /**
+     * Count of visible clickable descendants of [container] (excluding itself), enabled or not: a
+     * disabled button still marks the container as a card with its own controls. Null when over
+     * the bound.
+     */
     private fun otherTappableDescendants(container: SemanticNode): Int? {
         var count = 0
         var visited = 0
         fun walk(current: SemanticNode, depth: Int): Boolean {
             if (++visited > MAX_NODES || depth > MAX_DEPTH) return false
-            if (current !== container && isTappable(current)) count++
+            if (current !== container && current.isClickable && current.isVisibleToUser) count++
             return current.children().all { walk(it, depth + 1) }
         }
         return if (walk(container, 0)) count else null

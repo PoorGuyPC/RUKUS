@@ -24,8 +24,11 @@ object SafetyGate {
         Regex("\\bdelete\\b"),
         Regex("\\berase\\b"),
         Regex("\\bfactory\\s+reset\\b"),
-        Regex("\\breset\\s+(phone|device|password|account)\\b"),
+        // Any reset discards state the user may not get back ("Reset settings", "Reset network
+        // settings", "Reset app"). A benign "Reset filters" only costs one confirmation.
+        Regex("\\breset\\b"),
         Regex("\\buninstall\\b"),
+        Regex("\\bremove\\b"),
         Regex("\\binstall\\b"),
         Regex("\\bbuy\\b"),
         Regex("\\bpurchase\\b"),
@@ -34,10 +37,16 @@ object SafetyGate {
         Regex("\\bsubmit\\s+order\\b"),
         Regex("\\btransfer\\b"),
         Regex("\\bsend\\b"),
+        Regex("\\bresend\\b"),
         Regex("\\bpost\\b"),
         Regex("\\bpublish\\b"),
         Regex("\\bshare\\b"),
         Regex("\\bcall\\b"),
+        // Commit/consent controls: the last step of a payment, transfer or deletion is often just
+        // "Confirm", and "Accept" agrees to terms or answers a call. Inflected forms ("Confirmation",
+        // "Accepted") are status text, not commands, and stay unmatched at the word boundary.
+        Regex("\\bconfirm\\b"),
+        Regex("\\baccept\\b"),
     )
 
     /**

@@ -234,6 +234,42 @@ class ExactLabelTargetResolverTest {
     }
 
     @Test
+    fun `disabled button inside a clickable card does not escalate to the card`() {
+        // The greyed-out Send owns the label; clicking the card instead would open something else
+        // and still pass verification as a UI change.
+        val send = button("Send", enabled = false)
+        val card = FakeNode(isClickable = true, kids = listOf(FakeNode(text = "Draft"), send))
+        val reason = refused(ExactLabelTargetResolver.tap(screen(card), "send"))
+        assertEquals(0, card.clicks)
+        assertEquals(0, send.clicks)
+        assertTrue(reason.contains("not on an enabled, clickable control"))
+    }
+
+    @Test
+    fun `text inside a disabled button inside a clickable card is refused`() {
+        val disabledButton = FakeNode(isClickable = true, isEnabled = false, kids = listOf(FakeNode(text = "Continue")))
+        val card = FakeNode(isClickable = true, kids = listOf(disabledButton))
+        refused(ExactLabelTargetResolver.tap(screen(card), "continue"))
+        assertEquals(0, card.clicks)
+    }
+
+    @Test
+    fun `container with a disabled button of its own is still a card with buttons`() {
+        val card = FakeNode(isClickable = true, kids = listOf(FakeNode(text = "Snooze"), button("Dismiss", enabled = false)))
+        val reason = refused(ExactLabelTargetResolver.tap(screen(card), "snooze"))
+        assertEquals(0, card.clicks)
+        assertTrue(reason.contains("its own buttons"))
+    }
+
+    @Test
+    fun `routine label inside a row that says remove is refused`() {
+        val row = FakeNode(isClickable = true, kids = listOf(FakeNode(text = "Work account"), FakeNode(text = "Remove")))
+        val reason = refused(ExactLabelTargetResolver.tap(screen(row), "work account"))
+        assertEquals(0, row.clicks)
+        assertTrue(reason.contains("high-impact"))
+    }
+
+    @Test
     fun `resolve does not click`() {
         val ok = button("OK")
         assertTrue(ExactLabelTargetResolver.resolve(screen(ok), "ok") is LabelTapResolution.Resolved)
