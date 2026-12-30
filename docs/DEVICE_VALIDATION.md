@@ -1,7 +1,8 @@
 # Executor V1 device validation runbook
 
 Hands-on checklist for the Executor V1 exit gate (issue #7). Run it on a real phone, fill in the
-results table at the end, and attach the evidence folder to the issue.
+results table at the end, and attach the table plus redacted evidence to the issue (the repo is public;
+see "Before you attach anything" in Phase 8).
 
 Everything here is derived from the code on the exact head below, from `.github/workflows/android.yml`,
 from `qa/run-device-smoke.sh` and from issue #7's exit criteria. `qa/validate_device_validation_doc.py`
@@ -97,8 +98,11 @@ from the dashboard cards, screenshots, the persisted checkpoint and system logca
 - Each CI run signs with a fresh debug key. If an older RUKUS build is installed, installing this one may
   fail with `INSTALL_FAILED_UPDATE_INCOMPATIBLE`; then run `adb uninstall com.ruckus.agent` first (this
   wipes RUKUS data on the phone, nothing else).
-- The repo is public. Screenshots, the checkpoint file and `inspect screen` output contain on-screen text
-  and the list of launchable apps on your phone. Review them before attaching anything to issue #7.
+- The repo is public, and anything attached to issue #7 can be read by anyone. Screenshots, checkpoint
+  files, `inspect screen` output and full logcat dumps can contain personal data: on-screen text,
+  notifications, the list of apps on your phone, account names, Wi-Fi names, phone numbers and other apps'
+  log lines. Keep the raw evidence folder on your computer and attach only redacted material (see
+  "Before you attach anything" in Phase 8).
 - Do every Phase 4-7 command exactly as written. They were chosen so nothing outside Settings, RUKUS
   and a throwaway browser page is touched. Do not point `tap` at real Send/Pay/Delete buttons.
 
@@ -127,24 +131,32 @@ ckpt() { adb exec-out run-as com.ruckus.agent cat shared_prefs/ruckus_task_sessi
 1. Confirm the run is green and on the exact head:
 
    ```sh
-   gh run view 52429068881 -R chewtoo22-rgb/RUKUS > logs/run-view.txt; head -5 logs/run-view.txt
+   gh run view 52429068881 -R chewtoo22-rgb/RUKUS \
+     --json workflowName,headBranch,headSha,event,status,conclusion,attempt | tee logs/run-view.txt
    ```
 
-   Expected: `main RUKUS Android`, status success, commit `e1bed90`. (X1-01)
-2. Download both artifacts into the evidence folder:
+   Expected: `"workflowName":"RUKUS Android"`, `"headBranch":"main"`, `"event":"push"`,
+   `"status":"completed"`, `"conclusion":"success"`, `"attempt":1` and
+   `"headSha":"e1bed900e00c05fe61fc96f84bbd3d19c5f1fd2e"`. (The plain `gh run view` text does not show
+   the commit, so use `--json`.) (X1-01)
+2. Download each artifact into its own folder (both carry a copy of `SHA256SUMS` and
+   `build-provenance.txt`, so one shared folder would make the second download collide with the first):
 
    ```sh
    gh run download 52429068881 -R chewtoo22-rgb/RUKUS -n RUKUS-executor-debug -D artifacts
-   gh run download 52429068881 -R chewtoo22-rgb/RUKUS -n RUKUS-device-smoke-test -D artifacts
-   find artifacts -type f | sort > logs/artifact-files.txt; cat logs/artifact-files.txt
+   gh run download 52429068881 -R chewtoo22-rgb/RUKUS -n RUKUS-device-smoke-test -D artifacts-smoke
+   find artifacts artifacts-smoke -type f | sort > logs/artifact-files.txt; cat logs/artifact-files.txt
+   cmp artifacts/build/release-evidence/SHA256SUMS artifacts-smoke/build/release-evidence/SHA256SUMS
+   cmp artifacts/build/release-evidence/build-provenance.txt artifacts-smoke/build/release-evidence/build-provenance.txt
    ```
 
    Expected files (`upload-artifact` keeps paths from the workspace root):
-   `artifacts/app/build/outputs/apk/debug/app-debug.apk`,
-   `artifacts/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk`,
-   `artifacts/qa/run-device-smoke.sh`, `artifacts/build/release-evidence/SHA256SUMS`,
-   `artifacts/build/release-evidence/build-provenance.txt`. If the layout differs, use the `find` output
-   for the paths below. (X2-01)
+   `artifacts/app/build/outputs/apk/debug/app-debug.apk`, `artifacts/build/release-evidence/SHA256SUMS`,
+   `artifacts/build/release-evidence/build-provenance.txt`,
+   `artifacts-smoke/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk`,
+   `artifacts-smoke/qa/run-device-smoke.sh` and the same two evidence files under
+   `artifacts-smoke/build/release-evidence/`. Both `cmp` commands print nothing (the two copies are
+   identical). If the layout differs, use the `find` output for the paths below. (X2-01)
 3. Check the recorded provenance:
 
    ```sh
@@ -159,10 +171,13 @@ ckpt() { adb exec-out run-as com.ruckus.agent cat shared_prefs/ruckus_task_sessi
 4. Verify both APKs against the recorded hashes:
 
    ```sh
-   (cd artifacts && sha256sum -c build/release-evidence/SHA256SUMS) | tee logs/sha256-check.txt
+   { (cd artifacts && sha256sum -c --ignore-missing build/release-evidence/SHA256SUMS)
+     (cd artifacts-smoke && sha256sum -c --ignore-missing build/release-evidence/SHA256SUMS); } | tee logs/sha256-check.txt
    ```
 
-   Expected: both lines `OK`, and the hashes in `SHA256SUMS` equal the two listed under "Exact head under
+   Expected: exactly two lines, `app/build/outputs/apk/debug/app-debug.apk: OK` and
+   `app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk: OK` (each folder holds one of the
+   two APKs; `--ignore-missing` skips the other one, so a missing line means a missing APK), and the hashes in `SHA256SUMS` equal the two listed under "Exact head under
    test" above. Any mismatch: stop, the APK is not the exact head. (X2-03)
 5. Optional, if Android build-tools are on the computer: `apksigner verify --print-certs` on the app APK;
    `aapt dump badging` shows `package: name='com.ruckus.agent' versionCode='2' versionName='0.2.0-executor'`.
@@ -179,9 +194,9 @@ The runner installs both APKs (`adb install -r -t`), runs
 
 ```sh
 APP_APK=artifacts/app/build/outputs/apk/debug/app-debug.apk \
-TEST_APK=artifacts/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk \
+TEST_APK=artifacts-smoke/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk \
 SMOKE_ARTIFACT_DIR=smoke \
-bash artifacts/qa/run-device-smoke.sh 2>&1 | tee logs/smoke-console.txt
+bash artifacts-smoke/qa/run-device-smoke.sh 2>&1 | tee logs/smoke-console.txt
 ```
 
 | Step | Expected | ID |
@@ -313,11 +328,28 @@ adb logcat -d -v threadtime > logs/final-logcat.txt
 adb logcat -d -b crash > logs/final-crash.txt
 adb shell dumpsys package com.ruckus.agent > logs/final-package.txt
 ckpt final
-tar czf ../rukus-dv-e1bed90.tgz .
+grep -h -i -E 'com\.ruckus\.agent|FATAL EXCEPTION' logs/final-logcat.txt logs/final-crash.txt > logs/final-rukus-only.txt
 ```
 
-Expected: no `FATAL EXCEPTION` for `com.ruckus.agent` in any log (L5-14). Fill in the table below, review
-the folder for personal data, then attach it (or the filled table and screenshots) to issue #7.
+Expected: no `FATAL EXCEPTION` for `com.ruckus.agent` in any log (L5-14). Fill in the table below.
+
+### Before you attach anything
+
+Issue #7 is on a public repo. Redact personal data first; when unsure, leave a file out and describe the
+result in the table instead.
+
+- Do not attach the raw evidence folder, `logs/*-logcat.txt`, `logs/phase3-*.txt`, `smoke/logcat.txt` or
+  `device.txt` as they are. Full logcat holds every app's log lines. If a log line is needed, paste only the
+  relevant lines (for example from `logs/final-rukus-only.txt`) after reading them.
+- Screenshots: crop or blur the status bar, notifications, names, messages, e-mail addresses, phone
+  numbers and app lists before attaching.
+- Checkpoint files (`checkpoints/*.xml`) contain the last screen summary and may contain on-screen text or
+  your app inventory: attach only the fields that matter (`status`, `currentStep`, `totalSteps`,
+  `lastAction`), or none.
+- Never attach a screenshot or log that shows a real password, PIN, one-time code or account recovery
+  information.
+
+Then attach the filled results table, the sign-off block and the redacted files to issue #7.
 
 ## Regression audit on e1bed90 [X3]
 
