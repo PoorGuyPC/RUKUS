@@ -87,6 +87,33 @@ class WorkflowPermissionBoundaryTest(unittest.TestCase):
     def test_unknown_level_fails(self):
         self.assertTrue(self.errors_for("on: push\npermissions:\n  contents: read-write\n"))
 
+    def test_multiline_flow_mapping_fails_closed(self):
+        errors = self.errors_for("on: push\npermissions: {\n  contents: write\n}\n")
+        self.assertTrue(any("one line" in e for e in errors), errors)
+
+    def test_quoted_scopes_and_levels_are_checked(self):
+        self.assertTrue(self.errors_for('on: push\npermissions: { "contents": "write" }\n'))
+        self.assertTrue(self.errors_for("on: push\npermissions: {contents: 'write'}\n"))
+        self.assertTrue(self.errors_for('on: push\npermissions:\n  "contents": write\n'))
+        self.assertEqual([], self.errors_for("on: push\npermissions:\n  'contents': 'read'  # ok\n"))
+        self.assertEqual([], self.errors_for('on: push\npermissions: { "contents": read, }\n'))
+
+    def test_quoted_permissions_key_is_checked(self):
+        errors = self.errors_for("""
+            on: push
+            permissions: {}
+            jobs:
+              a:
+                'permissions': write-all
+        """)
+        self.assertTrue(any("wildcard" in e for e in errors), errors)
+        self.assertEqual([], self.errors_for('on: push\n"permissions":\n  contents: read\n'))
+
+    def test_unreadable_values_fail_closed(self):
+        self.assertTrue(self.errors_for("on: push\npermissions: &p\n  contents: read\n"))
+        self.assertTrue(self.errors_for("on: push\npermissions: {contents: read} extra\n"))
+        self.assertTrue(self.errors_for("on: push\npermissions: {contents: {nested: write}}\n"))
+
     def test_empty_workflow_dir_fails(self):
         self.assertEqual(1, boundary.main(["prog", str(self.root)]))
 

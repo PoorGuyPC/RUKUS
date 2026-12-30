@@ -6,6 +6,10 @@ Rules (stdlib only, no YAML dependency):
     repository default (which may be read/write);
   * no ``write-all`` / ``read-all`` wildcard, at workflow or job level;
   * no scope is granted ``write`` unless the (workflow file, scope) pair is listed in WRITE_ALLOWLIST.
+
+This is a line scanner, not a YAML parser, so it fails closed: any ``permissions`` value it cannot read
+(multi-line flow mapping, anchors/aliases, nested values) is an error. A line inside a ``run: |`` block
+that looks like a ``permissions:`` key is also checked, which can only cause a false failure.
 """
 from __future__ import annotations
 
@@ -16,9 +20,23 @@ from pathlib import Path
 # (workflow file name, scope) pairs that may hold write access. Keep empty unless a reviewed workflow needs it.
 WRITE_ALLOWLIST: frozenset[tuple[str, str]] = frozenset()
 
-_PERMISSIONS_RE = re.compile(r"^(?P<indent>\s*)permissions\s*:\s*(?P<value>.*?)\s*(?:#.*)?$")
-_ENTRY_RE = re.compile(r"^\s*(?P<scope>[A-Za-z][\w-]*)\s*:\s*(?P<level>[\w-]+)\s*(?:#.*)?$")
-_FLOW_ENTRY_RE = re.compile(r"(?P<scope>[A-Za-z][\w-]*)\s*:\s*(?P<level>[\w-]+)")
+# The key may be bare or quoted ('permissions' / "permissions"); YAML accepts all three.
+_PERMISSIONS_RE = re.compile(r"""^(?P<indent>\s*)(?P<q>["']?)permissions(?P=q)\s*:(?P<rest>.*)$""")
+# One `scope: level` pair; scope and level may each be bare or quoted.
+_PAIR_RE = re.compile(
+    r"""^(?P<sq>["']?)(?P<scope>[A-Za-z][\w-]*)(?P=sq)\s*:\s*(?P<lq>["']?)(?P<level>[\w-]+)(?P=lq)$"""
+)
+_COMMENT_RE = re.compile(r"(?:^|\s)#.*$")
+
+
+def _strip_comment(text: str) -> str:
+    return _COMMENT_RE.sub("", text).strip()
+
+
+def _unquote(text: str) -> str:
+    if len(text) >= 2 and text[0] == text[-1] and text[0] in "'\"":
+        return text[1:-1]
+    return text
 
 
 def _indent(line: str) -> int:
@@ -43,14 +61,27 @@ def check(path: Path) -> list[str]:
         where = f"{path}:{index + 1}"
         if indent == 0:
             has_top_level = True
-        value = match.group("value").strip("'\"")
+        value = _unquote(_strip_comment(match.group("rest")))
 
         grants: list[tuple[str, str]] = []
         if value in ("write-all", "read-all"):
             errors.append(f"{where}: wildcard permissions '{value}' are forbidden")
             continue
         if value.startswith("{"):
-            grants = [(m.group("scope"), m.group("level")) for m in _FLOW_ENTRY_RE.finditer(value)]
+            # Inline flow mapping. Only single-line, flat `{ scope: level, ... }` is accepted; anything
+            # else (multi-line flow, nesting, tags, aliases) fails closed instead of being skipped.
+            if not value.endswith("}"):
+                errors.append(f"{where}: permissions flow mapping must open and close on one line")
+                continue
+            for item in value[1:-1].split(","):
+                item = item.strip()
+                if not item:
+                    continue
+                pair = _PAIR_RE.match(item)
+                if pair:
+                    grants.append((pair.group("scope"), pair.group("level")))
+                else:
+                    errors.append(f"{where}: unparseable permissions entry '{item}'")
         elif value:
             errors.append(f"{where}: unrecognised permissions value '{value}'")
             continue
@@ -60,9 +91,9 @@ def check(path: Path) -> list[str]:
                     continue
                 if _indent(child) <= indent:
                     break
-                entry = _ENTRY_RE.match(child)
-                if entry:
-                    grants.append((entry.group("scope"), entry.group("level")))
+                pair = _PAIR_RE.match(_strip_comment(child))
+                if pair:
+                    grants.append((pair.group("scope"), pair.group("level")))
                 else:
                     errors.append(f"{where}: unparseable permissions entry '{child.strip()}'")
 
