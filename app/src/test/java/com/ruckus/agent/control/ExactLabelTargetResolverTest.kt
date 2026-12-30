@@ -164,6 +164,76 @@ class ExactLabelTargetResolverTest {
     }
 
     @Test
+    fun `zero-width characters in a control label cannot hide a high-impact verb`() {
+        // Renders as "Photos  Delete all"; the zero-width space must not evade the delete check.
+        val row = FakeNode(isClickable = true, kids = listOf(FakeNode(text = "Photos"), FakeNode(text = "De\u200Blete all")))
+        val reason = refused(ExactLabelTargetResolver.tap(screen(row), "photos"))
+        assertEquals(0, row.clicks)
+        assertTrue(reason.contains("high-impact"))
+    }
+
+    @Test
+    fun `hidden characters in the requested label are treated as the visible text`() {
+        // A label copied from the screen with a zero-width space still means "Send": it matches the
+        // Send button and keeps its high-impact verb, so the resolver does not see it as routine.
+        val send = button("Send")
+        val result = ExactLabelTargetResolver.tap(screen(send), "Se\u200Bnd")
+        assertTrue(result is LabelTapResolution.Resolved)
+        assertEquals("send", (result as LabelTapResolution.Resolved).matchedLabel)
+        assertEquals(1, send.clicks)
+    }
+
+    @Test
+    fun `nbsp fullwidth and bidi marks in a control label match the visible text`() {
+        val nbsp = button("Continue\u00A0Now")
+        assertTrue(ExactLabelTargetResolver.tap(screen(nbsp), "continue now") is LabelTapResolution.Resolved)
+        val fullwidth = button("\uFF2F\uFF2B")
+        assertTrue(ExactLabelTargetResolver.tap(screen(fullwidth), "ok") is LabelTapResolution.Resolved)
+        val marked = button("\u200FNext\u200E")
+        assertTrue(ExactLabelTargetResolver.tap(screen(marked), "next") is LabelTapResolution.Resolved)
+    }
+
+    @Test
+    fun `label text inside a container that has its own buttons is refused`() {
+        // Plain "Snooze" text inside a clickable card that also has a Dismiss button: clicking the
+        // card is not "tap Snooze" and may open the app instead.
+        val dismiss = button("Dismiss")
+        val card = FakeNode(isClickable = true, kids = listOf(FakeNode(text = "Alarm"), FakeNode(text = "Snooze"), dismiss))
+        val reason = refused(ExactLabelTargetResolver.tap(screen(card), "snooze"))
+        assertEquals(0, card.clicks)
+        assertEquals(0, dismiss.clicks)
+        assertTrue(reason.contains("its own buttons"))
+    }
+
+    @Test
+    fun `a control that carries the label itself may contain other buttons`() {
+        val inner = button("Details")
+        val tile = FakeNode(contentDescription = "Album", isClickable = true, kids = listOf(inner))
+        val result = ExactLabelTargetResolver.tap(screen(tile), "album")
+        assertTrue(result is LabelTapResolution.Resolved)
+        assertEquals(1, tile.clicks)
+        assertEquals(0, inner.clicks)
+    }
+
+    @Test
+    fun `screen over the node bound is refused as unprovable`() {
+        val nodes = List(ExactLabelTargetResolver.MAX_NODES) { FakeNode(text = "Item $it") } + button("OK")
+        val ok = nodes.last()
+        val reason = refused(ExactLabelTargetResolver.tap(FakeNode(kids = nodes), "ok"))
+        assertEquals(0, ok.clicks)
+        assertTrue(reason.contains("too large"))
+    }
+
+    @Test
+    fun `tree deeper than the depth bound is refused as unprovable`() {
+        val ok = button("OK")
+        var node: FakeNode = FakeNode(kids = listOf(ok))
+        repeat(ExactLabelTargetResolver.MAX_DEPTH) { node = FakeNode(kids = listOf(node)) }
+        refused(ExactLabelTargetResolver.tap(node, "ok"))
+        assertEquals(0, ok.clicks)
+    }
+
+    @Test
     fun `resolve does not click`() {
         val ok = button("OK")
         assertTrue(ExactLabelTargetResolver.resolve(screen(ok), "ok") is LabelTapResolution.Resolved)

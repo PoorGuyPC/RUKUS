@@ -1,6 +1,7 @@
 package com.ruckus.agent.control
 
 import com.ruckus.agent.core.SafetyGate
+import java.util.IdentityHashMap
 
 /**
  * Minimal view of an accessibility node, so exact-label resolution can be unit tested on plain
@@ -33,9 +34,11 @@ sealed interface LabelTapResolution {
  * Resolves `tap <label>` to exactly one control (issue #7 audit gap G1).
  *
  * - Match: the whole normalized text or content description equals the normalized label
- *   (case-insensitive, whitespace-collapsed). No substring, prefix or fuzzy matching.
+ *   (NFKC, invisible format characters removed, case-insensitive, whitespace-collapsed; see
+ *   [SafetyGate.normalizedSemanticLabel]). No substring, prefix or fuzzy matching.
  * - Target: the matched node when it is enabled and clickable, else its nearest enabled clickable
- *   ancestor within [MAX_ANCESTOR_HOPS] (text inside a clickable row/button).
+ *   ancestor within [MAX_ANCESTOR_HOPS] (text inside a clickable row/button). Such an ancestor is
+ *   refused when it also contains other clickable controls (a card or row with its own buttons).
  * - Uniqueness: zero or more than one distinct target refuses; nothing is clicked.
  * - Safety: the high-impact check runs on the resolved control's actual label. A control whose real
  *   label is high-impact is refused unless the requested label carries the same high-impact verbs
@@ -56,20 +59,28 @@ object ExactLabelTargetResolver {
         if (target.isEmpty()) return LabelTapResolution.Refused("Tap label is empty")
         if (root == null) return LabelTapResolution.Refused("No active window to search for '$shown'")
 
-        val targets = LinkedHashMap<SemanticNode, Unit>()
+        // Keyed by identity: two distinct controls must never collapse into one "unique" target
+        // because a SemanticNode implementation happens to define value equality. The value records
+        // whether the control carries the label itself (true) or was only reached as an ancestor.
+        val targets = IdentityHashMap<SemanticNode, Boolean>()
         var matchesWithoutClickable = 0
         var visited = 0
         var truncated = false
 
         fun walk(node: SemanticNode, ancestors: MutableList<SemanticNode>, depth: Int) {
+            if (truncated) return
             if (visited >= MAX_NODES || depth > MAX_DEPTH) { truncated = true; return }
             visited++
             if (node.isVisibleToUser && (normalize(node.text) == target || normalize(node.contentDescription) == target)) {
                 val clickTarget = clickTarget(node, ancestors)
-                if (clickTarget == null) matchesWithoutClickable++ else targets[clickTarget] = Unit
+                if (clickTarget == null) matchesWithoutClickable++
+                else targets[clickTarget] = (targets[clickTarget] == true) || clickTarget === node
             }
             ancestors.add(node)
-            for (child in node.children()) walk(child, ancestors, depth + 1)
+            for (child in node.children()) {
+                if (truncated) break
+                walk(child, ancestors, depth + 1)
+            }
             ancestors.removeAt(ancestors.lastIndex)
         }
         walk(root, mutableListOf(), 0)
@@ -88,7 +99,19 @@ object ExactLabelTargetResolver {
             return LabelTapResolution.Refused("${targets.size} visible controls are labelled exactly '$shown'; refusing to guess which one to tap")
         }
 
-        val clicked = targets.keys.single()
+        val (clicked, carriesLabelItself) = targets.entries.single().let { it.key to it.value }
+        if (!carriesLabelItself) {
+            // The label is plain text inside a larger clickable container. If that container also
+            // holds other controls, clicking it is not "the control labelled X"; it may do something
+            // else entirely (open a card, select a row). Refuse instead of guessing.
+            when (otherTappableDescendants(clicked)) {
+                null -> return LabelTapResolution.Refused("Control around '$shown' is too large to check safely; refusing to tap")
+                0 -> Unit
+                else -> return LabelTapResolution.Refused(
+                    "'$shown' is text inside a larger control that has its own buttons; refusing to guess what tapping it does"
+                )
+            }
+        }
         val effective = effectiveLabel(clicked)
             ?: return LabelTapResolution.Refused("Control labelled '$shown' carries too much text to check safely; refusing to tap")
 
@@ -126,6 +149,18 @@ object ExactLabelTargetResolver {
     }
 
     private fun isTappable(node: SemanticNode) = node.isClickable && node.isEnabled && node.isVisibleToUser
+
+    /** Count of visible, enabled, clickable descendants of [container] (excluding itself); null when over the bound. */
+    private fun otherTappableDescendants(container: SemanticNode): Int? {
+        var count = 0
+        var visited = 0
+        fun walk(current: SemanticNode, depth: Int): Boolean {
+            if (++visited > MAX_NODES || depth > MAX_DEPTH) return false
+            if (current !== container && isTappable(current)) count++
+            return current.children().all { walk(it, depth + 1) }
+        }
+        return if (walk(container, 0)) count else null
+    }
 
     /** Own label plus visible descendant labels, normalized; null when over the bound. */
     private fun effectiveLabel(node: SemanticNode): String? {
