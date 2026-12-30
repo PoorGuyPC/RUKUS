@@ -365,6 +365,10 @@ Lanes 1-4 checked against `main` code and tests (unit tests under `app/src/test`
 
 Open gaps (not fixed in this change):
 
+> Status (Dec 30): G1 and G2 are addressed by PR #194 (exact unique tap target; crash reconcile no longer
+> accepts stale evidence), pending merge. This runbook still tests e1bed90, where both gaps are open; once
+> #194 merges, re-check G1 and G2 on that build. G3-G9 below are unchanged.
+
 - **G1 (L1, high): `tap`/`click` target is not exact.** `AccessibilitySelectors.clickByLabel` clicks the
   first result of `findAccessibilityNodeInfosByText(label)`, which is a case-insensitive substring match,
   with no uniqueness check. `SafetyGate` classifies the requested label, not the clicked node, so a label
