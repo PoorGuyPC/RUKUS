@@ -8,7 +8,8 @@ package com.ruckus.agent.core
 object RecoveryEquivalence {
     fun canSubstitute(original: AgentAction, alternate: AgentAction, confidence: Float): Boolean = when {
         original == alternate -> true
-        original is AgentAction.TapLabel && alternate is AgentAction.TapLabel -> confidence >= .72f
+        // A different tap label is never the same intent, however similar (issue #7 G1).
+        original is AgentAction.TapLabel && alternate is AgentAction.TapLabel -> false
         original is AgentAction.Scroll && alternate is AgentAction.Swipe -> swipeDirection(alternate) == original.direction
         original is AgentAction.Swipe && alternate is AgentAction.Scroll -> swipeDirection(original) == alternate.direction
         else -> false

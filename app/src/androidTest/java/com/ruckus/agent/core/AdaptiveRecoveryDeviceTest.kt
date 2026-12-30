@@ -18,7 +18,8 @@ import org.junit.runner.RunWith
 class AdaptiveRecoveryDeviceTest {
 
     @Test
-    fun uniqueVisibleLabelMayProduceEquivalentSafeTapAlternate() {
+    fun exactTapNeverFallsBackToASimilarLabel() {
+        // Issue #7 G1: a near-miss label is a different control; no fuzzy fallback.
         val original = AgentAction.TapLabel("Settings")
         val recovery = AdaptiveRecoveryPlanner.replan(
             action = original,
@@ -26,11 +27,8 @@ class AdaptiveRecoveryDeviceTest {
             failure = "Target not found"
         )
 
-        val alternate = recovery.alternate
-        assertNotNull(alternate)
-        alternate!!
-        assertTrue(SafetyGate.classify(alternate).risk == Risk.SAFE)
-        assertTrue(RecoveryEquivalence.canSubstitute(original, alternate, recovery.confidence))
+        assertNull(recovery.alternate)
+        assertFalse(RecoveryEquivalence.canSubstitute(original, AgentAction.TapLabel("Setting"), 1f))
     }
 
     @Test

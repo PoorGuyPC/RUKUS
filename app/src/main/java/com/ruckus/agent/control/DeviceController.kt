@@ -13,6 +13,7 @@ import com.ruckus.agent.core.InstalledAppLaunchResolver
 import com.ruckus.agent.core.MediaVolumeMutationPolicy
 import com.ruckus.agent.core.ObservedLaunchInventoryPolicy
 import com.ruckus.agent.core.SystemNavigationResult
+import com.ruckus.agent.core.TapLabelResult
 
 class DeviceController(private val context: Context) {
     fun execute(action: AgentAction): Result<String> = DeviceExecutionBoundary.capture {
@@ -52,7 +53,13 @@ class DeviceController(private val context: Context) {
                 check(RuckusAccessibilityService.instance?.tap(action.x, action.y) == true) { "Tap action was rejected or accessibility service is unavailable" }
                 "Tapped ${action.x},${action.y}"
             }
-            is AgentAction.TapLabel -> { check(RuckusAccessibilityService.instance?.clickLabel(action.label) == true) { "Visible label not found/clickable/enabled: ${action.label}" }; "Tapped ${action.label}" }
+            is AgentAction.TapLabel -> {
+                val service = checkNotNull(RuckusAccessibilityService.instance) { "Accessibility service offline" }
+                when (val resolution = service.clickLabel(action.label)) {
+                    is LabelTapResolution.Refused -> error(resolution.reason)
+                    is LabelTapResolution.Resolved -> TapLabelResult.format(resolution.matchedLabel)
+                }
+            }
             is AgentAction.Swipe -> {
                 require(action.x1.isFinite() && action.y1.isFinite() && action.x2.isFinite() && action.y2.isFinite()) { "Swipe coordinates must be finite" }
                 require(action.durationMs > 0) { "Swipe duration must be positive" }

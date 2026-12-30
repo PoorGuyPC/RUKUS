@@ -10,21 +10,41 @@ class ActionVerifierSemanticEffectTest {
 
     @Test
     fun semantic_tap_requires_observable_effect_even_when_adapter_reports_success() {
-        val unchanged = ActionVerifier.verify(
-            AgentAction.TapLabel("Continue"),
-            before,
-            before,
-            "Tapped Continue",
-        )
-        val changedUi = ActionVerifier.verify(
-            AgentAction.TapLabel("Continue"),
-            before,
-            changed,
-            "Tapped Continue",
-        )
+        val ack = TapLabelResult.format("continue")
+        val unchanged = ActionVerifier.verify(AgentAction.TapLabel("Continue"), before, before, ack)
+        val changedUi = ActionVerifier.verify(AgentAction.TapLabel("Continue"), before, changed, ack)
 
         assertFalse(unchanged.ok)
         assertTrue(changedUi.ok)
+    }
+
+    @Test
+    fun semantic_tap_requires_ack_that_identifies_the_clicked_control() {
+        val unstructured = ActionVerifier.verify(AgentAction.TapLabel("Continue"), before, changed, "Tapped Continue")
+        val nullAck = ActionVerifier.verify(AgentAction.TapLabel("Continue"), before, changed, null)
+
+        assertFalse(unstructured.ok)
+        assertFalse(nullAck.ok)
+    }
+
+    @Test
+    fun semantic_tap_rejects_ack_for_a_different_control_than_requested() {
+        // "tap sen" must never verify against a click on "Send".
+        val result = ActionVerifier.verify(AgentAction.TapLabel("sen"), before, changed, TapLabelResult.format("send"))
+
+        assertFalse(result.ok)
+    }
+
+    @Test
+    fun semantic_tap_ack_matches_requested_label_after_normalization() {
+        val result = ActionVerifier.verify(
+            AgentAction.TapLabel("  Continue   NOW "),
+            before,
+            changed,
+            TapLabelResult.format("continue now"),
+        )
+
+        assertTrue(result.ok)
     }
 
     @Test

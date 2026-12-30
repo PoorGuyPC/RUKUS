@@ -75,9 +75,10 @@ SharedPreferences file.
 
 Safety model you will exercise:
 
-- `tap`/`click` labels containing a high-impact verb (`delete`, `erase`, `factory reset`, `uninstall`,
-  `install`, `buy`, `purchase`, `pay`, `place order`, `submit order`, `transfer`, `send`, `post`,
-  `publish`, `share`, `call`, `reset phone|device|password|account`) are `CONFIRM`; everything else is `SAFE`.
+- `tap`/`click` labels containing a high-impact verb as a whole word (`delete`, `erase`, `factory reset`,
+  `reset`, `uninstall`, `remove`, `install`, `buy`, `purchase`, `pay`, `place order`, `submit order`,
+  `transfer`, `send`, `resend`, `post`, `publish`, `share`, `call`, `confirm`, `accept`) are `CONFIRM`;
+  everything else is `SAFE`.
 - A plan may hold at most one confirmation-required action and it must be the last action.
 - Approval is bound to the exact pending action and expires 60 s after the checkpoint was written
   (`ConfirmationLeasePolicy`). An expired approval checkpoint is demoted to `RUNNING` and asks again.
