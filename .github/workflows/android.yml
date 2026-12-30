@@ -18,6 +18,10 @@ jobs:
           gradle-version: '8.9'
       - name: Validate device smoke runner
         run: bash -n qa/run-device-smoke.sh
+      - name: Validate device validation runbook
+        run: |
+          python3 qa/test_validate_device_validation_doc.py
+          python3 qa/validate_device_validation_doc.py
       - name: Unit tests
         shell: bash
         run: |
